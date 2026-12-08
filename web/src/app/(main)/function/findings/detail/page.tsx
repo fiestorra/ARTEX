@@ -57,9 +57,12 @@ function fmtTime(ts: string) {
 // FieldRow is one label/value line in the right-hand status panel.
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-2.5">
+    // On narrow screens the label and the value stack: a long value (a
+    // vulnerability class, an asset list) then wraps instead of pushing the
+    // panel past the viewport.
+    <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
       <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{label}</span>
-      <div className="flex min-w-0 flex-col items-end gap-1 text-right text-sm">{children}</div>
+      <div className="flex min-w-0 w-full flex-col items-end gap-1 text-right text-sm sm:w-auto">{children}</div>
     </div>
   );
 }
@@ -371,7 +374,7 @@ function FindingDetailInner() {
                 {/* Vulnerability type */}
                 <FieldRow label={t("Vulnerability type")}>
                   {finding.vulnclass ? (
-                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
+                    <code className="max-w-full break-words rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
