@@ -265,7 +265,7 @@ func TestTargetBlockReasonIsCapped(t *testing.T) {
 	}
 	if !utf8.ValidString(msg) ||
 		!strings.HasPrefix(msg, "[ARTEX platform control, not target defense] TARGET_DENIED: target app.example.com:443: ") ||
-		!strings.HasSuffix(msg, strings.Repeat("é", maxBlockReasonRunes)+" …(truncated). "+targetGuidance[intercept.TargetDenied]+deniedTargetSuggestion) {
+		!strings.HasSuffix(msg, strings.Repeat("é", maxBlockReasonRunes)+" …(truncated). "+deniedBaseGuidance+" "+deniedCloseTail("")+deniedTargetSuggestion) {
 		t.Errorf("capped message lost its target or guidance: %q...%q", msg[:120], msg[len(msg)-120:])
 	}
 }
@@ -283,8 +283,19 @@ func TestShortBlockReasonUnchanged(t *testing.T) {
 	}
 	res := intercept.TargetResult{Code: intercept.TargetDenied, Host: "app.example.com", Port: 443, Reason: "the request was denied"}
 	if got, want := TargetBlockMessage(res),
-		"[ARTEX platform control, not target defense] TARGET_DENIED: target app.example.com:443: the request was denied. "+targetGuidance[intercept.TargetDenied]+deniedTargetSuggestion; got != want {
+		"[ARTEX platform control, not target defense] TARGET_DENIED: target app.example.com:443: the request was denied. "+deniedBaseGuidance+" "+deniedCloseTail("")+deniedTargetSuggestion; got != want {
 		t.Errorf("TargetBlockMessage = %q, want %q", got, want)
+	}
+	// A terminal close derives its own prose and drops the resubmission hint:
+	// prose and structured suggestion come from the same close cause.
+	term := intercept.TargetResult{Code: intercept.TargetDenied, Host: "app.example.com", Port: 443,
+		Reason: "no approval within the wait bound", Close: "timeout"}
+	got := TargetBlockMessage(term)
+	if strings.Contains(got, "request approval again") || strings.Contains(got, "SUGGESTION:") {
+		t.Errorf("terminal close kept a resubmission hint: %q", got)
+	}
+	if !strings.Contains(got, "do not resubmit the same call") {
+		t.Errorf("terminal close lost its own prose: %q", got)
 	}
 }
 

@@ -62,6 +62,12 @@ type TargetResult struct {
 	Port      int
 	PendingID int64
 	Reason    string
+	// Close names how a TARGET_DENIED block ended: "operator" (a human decided),
+	// "timeout" or "cancelled" (the wait ended without a decision). The model-facing
+	// prose and the structured suggestion are both derived from it so they cannot
+	// contradict each other (BaaRai review on #1694). Empty means an older caller
+	// that did not set it; those read as operator decisions.
+	Close string
 	// AskMerged reports that the ask passed in was carried by a request this call
 	// created, so its decision answered both. When false the caller still has to
 	// raise the ask on its own.
@@ -290,11 +296,22 @@ func (i *Interceptor) RequestTargets(ctx context.Context, scope TargetScope, too
 		case waitResolveFailed:
 			return blocked(merged, TargetResolveFailed, unresolvedNameReason(merged.target))
 		default:
-			return blocked(merged, TargetDenied, "the approval for this target was denied")
+			res := blocked(merged, TargetDenied, "the approval for this target was denied")
+			res.Close = "operator"
+			return res
 		}
 		// A human decision that lands while the call is leaving still counts.
 		if status != "" && (i.settleMerged(merged.id, status, reason) || !i.targetAllowed(merged.id)) {
-			return blocked(merged, TargetDenied, reason)
+			res := blocked(merged, TargetDenied, reason)
+			switch status {
+			case "timeout":
+				res.Close = "timeout"
+			case "denied":
+				res.Close = "cancelled"
+			default:
+				res.Close = "operator"
+			}
+			return res
 		}
 	}
 

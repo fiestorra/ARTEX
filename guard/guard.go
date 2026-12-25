@@ -369,9 +369,7 @@ func (g *Guard) requestTargets(ctx context.Context, scope intercept.TargetScope,
 var targetGuidance = map[string]string{
 	intercept.TargetApprovalPending: "The call was not executed. An approval by the operator is needed and may still arrive: retry the same call later. " +
 		"Do not rewrite the command, switch tools or substitute an IP address.",
-	intercept.TargetDenied: "The call was not executed. The operator did not approve this target: do not retry it and do not reach it another way. " +
-		"If the target is still needed, correct its shape first - a full host name with its domain (host.example.com), " +
-		"not a bare name or an address taken from a redirect - and request approval again.",
+	intercept.TargetDenied: deniedBaseGuidance,
 	intercept.TargetResolveFailed: "The call was not executed and no approval was requested. " +
 		"This is a resolver failure on the platform side, not a block by the target. " +
 		"Do not rewrite the command, switch tools or substitute an IP address. Retry the same call later, or report the failure.",
@@ -380,6 +378,24 @@ var targetGuidance = map[string]string{
 	intercept.TargetTooMany: "The call was not executed and no approval was requested. Name fewer new targets per call.",
 	intercept.TargetGateUnavailable: "The call was not executed. This is a failure on the platform side, not a block by the target. " +
 		"Retry the same call later, or report the failure.",
+}
+
+// deniedBaseGuidance is the part of a TARGET_DENIED prose that holds for every
+// close cause: the operator did not approve this target.
+const deniedBaseGuidance = "The call was not executed. The operator did not approve this target: do not retry it and do not reach it another way."
+
+// deniedCloseTail tells the model what to do next, derived from the same close
+// cause as the structured suggestion below so prose and hint cannot contradict
+// each other (BaaRai review on #1694). A terminal close (timeout, cancellation)
+// never invites a resubmission.
+func deniedCloseTail(close string) string {
+	switch close {
+	case "timeout", "cancelled":
+		return "The approval window closed without a decision: do not resubmit the same call; consult the operator or move on to another target."
+	default:
+		return "If the target is still needed, correct its shape first - a full host name with its domain (host.example.com), " +
+			"not a bare name or an address taken from a redirect - and request approval again."
+	}
 }
 
 // deniedTargetSuggestion is the structured hint appended to a TARGET_DENIED
@@ -400,11 +416,16 @@ func TargetBlockMessage(res intercept.TargetResult) string {
 		}
 		reason = "target " + target + ": " + reason
 	}
-	msg := "[ARTEX platform control, not target defense] " + res.Code + ": " + reason + ". " + targetGuidance[res.Code]
-	if res.Code == intercept.TargetDenied && !strings.Contains(res.Reason, "timed out") && !strings.Contains(res.Reason, "wait bound") {
+	guidance := targetGuidance[res.Code]
+	if res.Code == intercept.TargetDenied {
+		guidance = deniedBaseGuidance + " " + deniedCloseTail(res.Close)
+	}
+	msg := "[ARTEX platform control, not target defense] " + res.Code + ": " + reason + ". " + guidance
+	if res.Code == intercept.TargetDenied && (res.Close == "" || res.Close == "operator") &&
+		!strings.Contains(res.Reason, "timed out") && !strings.Contains(res.Reason, "wait bound") {
 		// A structured hint so the worker corrects the call on the first retry
-		// instead of repeating the same denied one (issue #1688). Timeout and
-		// gate-off denials are not operator decisions and carry no suggestion.
+		// instead of repeating the same denied one (issue #1688). Terminal closes
+		// are not operator decisions and carry no suggestion.
 		msg += deniedTargetSuggestion
 	}
 	return msg
